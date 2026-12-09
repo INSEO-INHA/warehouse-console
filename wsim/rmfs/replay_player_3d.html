@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RMFS 움직임 재생 3D</title>
+<!-- Three.js: CDN 고정 버전 하나 (three, three/addons가 같은 버전) -->
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+            "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"}}
+</script>
+<style>
+:root{
+  --ink:#333a44; --ink2:#5f6873; --ink3:#9aa3ae; --line:#e3e6eb; --card:rgba(255,255,255,.88);
+  --brand:#4f46e5; --brand2:#7c3aed; --brand-soft:#eef2ff;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#ffffff;color:var(--ink);font-family:"Pretendard Variable",Pretendard,"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-size:14px;line-height:1.45}
+.mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,Consolas,Menlo,monospace}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;border:1px solid var(--line);border-radius:12px;padding:8px 12px;margin-bottom:10px;background:#fff}
+.bar .clock{font-size:20px;font-weight:700;min-width:96px}
+.tag{font-size:12px;padding:1px 9px;border-radius:999px;background:#fff3e6;color:#b45309;border:1px solid #fcd9b6}
+.tag.on{background:#e8f5ec;color:#1f7a3a;border-color:#b8e0c4}
+button{font:inherit;font-size:13px;padding:5px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);cursor:pointer}
+button:hover{background:var(--brand-soft);color:var(--brand)}
+button.primary{background:linear-gradient(120deg,var(--brand),var(--brand2));color:#fff;border-color:transparent}
+button.sel{background:var(--brand-soft);color:var(--brand);border-color:#c7d2fe;font-weight:600}
+select{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+label{font-size:12px;color:var(--ink2)}
+#scrub{flex:1 1 240px;min-width:160px;accent-color:var(--brand)}
+#stage{position:relative;height:760px;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#EEF3F8}
+#stage canvas{display:block}
+.card{position:absolute;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px;
+  box-shadow:0 6px 18px -12px rgba(15,23,42,.25);backdrop-filter:blur(6px);font-size:12px;color:var(--ink)}
+.card h3{margin:0 0 6px;font-size:11px;letter-spacing:.04em;color:var(--ink2);font-weight:700}
+#views{left:10px;top:10px;display:flex;flex-direction:column;gap:6px}
+#views .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#count{right:10px;top:10px;width:230px}
+.srow{display:grid;grid-template-columns:14px 1fr 30px;align-items:center;gap:6px;margin:2px 0}
+.sw{width:12px;height:12px;border-radius:4px;display:inline-block;border:1px solid rgba(0,0,0,.08)}
+.sbar{height:6px;border-radius:3px;background:#eef0f3;overflow:hidden;margin:0 0 3px 20px}
+.sbar i{display:block;height:100%}
+.kv{display:flex;justify-content:space-between;margin:2px 0}
+.kv b{font-weight:700}
+#legend{left:10px;bottom:10px;max-width:70%;display:flex;flex-wrap:wrap;gap:4px 12px}
+#legend span{display:inline-flex;align-items:center;gap:5px;color:var(--ink2)}
+#msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:30px;
+  color:var(--ink);font-size:15px;background:#EEF3F8}
+.note{font-size:12px;color:var(--ink2);margin-top:6px}
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="play" class="primary">▶ 재생</button>
+  <button id="back">⏮ 처음</button>
+  <label for="speed">배속</label>
+  <select id="speed"><option>1</option><option>2</option><option selected>5</option><option>10</option><option>20</option><option>60</option></select>
+  <span class="clock mono" id="clock">0:00</span>
+  <span class="tag" id="phase">워밍업</span>
+  <input id="scrub" type="range" min="0" max="1000" value="0" step="1" aria-label="재생 시각">
+  <span class="mono" id="range" style="font-size:12px;color:var(--ink2)"></span>
+</div>
+<div id="stage">
+  <div class="card" id="views">
+    <h3>시점</h3>
+    <div class="row">
+      <button id="vAll" class="sel">전체 조감</button>
+      <button id="vSt">스테이션 근접</button>
+    </div>
+    <div class="row">
+      <button id="vAmr">AMR 따라가기</button>
+      <select id="amrSel" aria-label="따라갈 AMR"></select>
+    </div>
+  </div>
+  <div class="card" id="count">
+    <h3>지금 상태</h3>
+    <div class="kv"><span>일하는 AMR</span><b class="mono" id="nBusy">0</b></div>
+    <div class="kv"><span>피킹 중 스테이션</span><b class="mono" id="nPick">0</b></div>
+    <div class="kv"><span>완료 주문 (누적)</span><b class="mono" id="nDone">0</b></div>
+    <div class="kv" style="margin-bottom:6px"><span>대기 주문 (backlog)</span><b class="mono" id="nBack">0</b></div>
+    <div id="states"></div>
+  </div>
+  <div class="card" id="legend"></div>
+  <div id="msg"></div>
+</div>
+<p class="note" id="note"></p>
+<script>
+const D=/*__DATA__*/null;
+</script>
+<script type="module">
+// ============================================================ 색 (여기만 바꾸면 전체 색감이 바뀜)
+const PALETTE={
+  background:"#EEF3F8",          // 배경(벽·하늘) + 안개
+  floor:"#EFECE6", grid:"#D6D1C8", aisle:"#F8F7F3", safety:"#F4C63D",
+  rack:"#CDD4DC",                // Pod 랙 기둥·선반
+  heatLow:"#6FB7EA", heatMid:"#F2CF6B", heatHigh:"#F28C4E",   // 적재물 색: 회전율 낮음 → 높음
+  amrBody:"#F7F8FA",
+  state:{                         // AMR 상단 띠 (상태 의미는 2D 플레이어와 같음)
+    "빈차 이동":"#3FBF98", "Pod 들기":"#9B7FD6", "적재 이동":"#3B95DD", "스테이션 대기":"#F28C38",
+    "피킹":"#5CC46A", "반납 이동":"#6AB3EA", "Pod 내려놓기":"#B9A3E6", "유휴":"#B5BCC4"},
+  station:"#7CCBD0", stationPick:"#3FB98A", worker:"#F5C518", workerHead:"#EBCFB4", buffer:"#8299B3",
+  zone:{receiving:"#93C5FD",returns:"#F9A8D4",dock_in:"#B6C2D1",pickpack:"#86EFAC",outbound:"#FCD34D",dock_out:"#B6C2D1"},
+  zoneOpacity:0.32, label:"#333A44",
+  hemiSky:"#FFFFFF", hemiGround:"#D9D4CB",
+};
+if(D&&D.stateColors) Object.assign(PALETTE.state, D.stateColors);   // 상태 색은 2D·그래프와 같게 (wsim/palette.py)
+const EXPOSURE=1.05;
+// 톤매핑: ACES는 밝은 파스텔 색의 채도를 크게 깎아 화면이 흐릿해져서, 색을 보존하는 Neutral(Khronos PBR Neutral)을 씀
+const TONE_MAPPING="Neutral";
+
+const $=id=>document.getElementById(id);
+function fail(text){const m=$('msg');m.style.display='flex';m.textContent=text}
+let THREE, OrbitControls, mergeGeometries;
+try{
+  THREE=await import('three');
+  ({OrbitControls}=await import('three/addons/controls/OrbitControls.js'));
+  ({mergeGeometries}=await import('three/addons/utils/BufferGeometryUtils.js'));
+}catch(e){
+  fail('3D 라이브러리를 불러오지 못했습니다. 인터넷 연결을 확인하거나 2D 보기를 사용하세요.');
+  throw e;
+}
+
+// ============================================================ 데이터 (2D 플레이어와 같은 해석)
+const ST=D.states, IDLE="유휴";
+const STATES=[...ST,IDLE];
+const CARRY=new Set(["적재 이동","스테이션 대기","피킹","반납 이동"]);   // pod를 들고 있는 상태
+const LIFT="Pod 들기", DROP="Pod 내려놓기";
+const SIDE=D.stationSide, OUT={B:[0,-1],T:[0,1],L:[-1,0],R:[1,0]};      // 그리드 기준 벽 바깥쪽 방향
+const QMAX=Math.min(Math.max(1,D.buffer),4);
+const R=D.robotXY.length, S=D.stations.length, NP=D.podSlot.length;
+const CS=D.cellSize||1.2;                 // 한 칸 = cell_size(m)
+const G=D.segs.map(a=>{const pts=[];for(let i=7;i<a.length;i+=3)pts.push([a[i],a[i+1],a[i+2]]);
+  return {r:a[0],st:ST[a[1]],t0:a[2],t1:a[3],pod:a[4],tgt:a[5],n:a[6],pts}});
+const byRobot=Array.from({length:R},()=>[]);for(const g of G)byRobot[g.r].push(g);
+for(const l of byRobot)l.sort((a,b)=>a.t0-b.t0);
+const podEv=Array.from({length:NP},()=>[]);for(const e of D.podEv)podEv[e[1]].push(e);
+for(const l of podEv)l.sort((a,b)=>a[0]-b[0]);
+function upper(arr,x){let lo=0,hi=arr.length;while(lo<hi){const m=(lo+hi)>>1;if(arr[m]<=x)lo=m+1;else hi=m}return lo}
+function lastStarted(list,t){let lo=0,hi=list.length;while(lo<hi){const m=(lo+hi)>>1;if(list[m].t0<=t)lo=m+1;else hi=m}return lo-1}
+function posIn(pts,t){
+  if(t<=pts[0][0])return {x:pts[0][1],y:pts[0][2]};
+  for(let i=1;i<pts.length;i++){const b=pts[i];if(t<=b[0]){const a=pts[i-1],f=b[0]>a[0]?(t-a[0])/(b[0]-a[0]):1;return {x:a[1]+(b[1]-a[1])*f,y:a[2]+(b[2]-a[2])*f}}}
+  const z=pts[pts.length-1];return {x:z[1],y:z[2]};
+}
+function robotAt(r,t){
+  const list=byRobot[r];const i=lastStarted(list,t);
+  if(i<0)return {x:D.robotXY[r][0],y:D.robotXY[r][1],st:IDLE,g:null};
+  const g=list[i];
+  if(t>=g.t1){const z=g.pts[g.pts.length-1];return {x:z[1],y:z[2],st:IDLE,g:null}}
+  return {...posIn(g.pts,t),st:g.st,g};
+}
+function podAt(p,t){let s=D.podSlot[p];for(const e of podEv[p]){if(e[0]<=t)s=e[2];else break}return s}
+
+// 그리드 (x, y) → 3D (x·CS, 높이, −y·CS): y를 뒤집어 2D 그림과 같은 방향(아래 벽이 화면 앞쪽)
+const W=(x,y,h=0)=>new THREE.Vector3(x*CS,h,-y*CS);
+
+// ============================================================ 장면
+const stage=$('stage');
+const renderer=new THREE.WebGLRenderer({antialias:true});
+const BIG=(D.podSlot.length>1200)||(D.robotXY.length>60);   // 큰 창고면 그림자 해상도·픽셀 비율을 낮춤
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,BIG?1.25:2));
+renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=TONE_MAPPING==="ACES"?THREE.ACESFilmicToneMapping:THREE.NeutralToneMapping;
+renderer.toneMappingExposure=EXPOSURE;
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=BIG?THREE.PCFShadowMap:THREE.PCFSoftShadowMap;
+stage.prepend(renderer.domElement);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(PALETTE.background);
+
+// 전체 범위 (구역 포함)
+let bx0=-1,bx1=D.width,by0=-2,by1=D.height;
+if(D.zones.length){bx0=Math.min(...D.zones.map(z=>z[2]));bx1=Math.max(...D.zones.map(z=>z[3]));by0=Math.min(...D.zones.map(z=>z[4]));by1=Math.max(...D.zones.map(z=>z[5]))}
+const cx=(bx0+bx1)/2, cy=(by0+by1)/2, span=Math.max(bx1-bx0,by1-by0)*CS;
+scene.fog=new THREE.Fog(PALETTE.background,span*2.2,span*5.5);
+
+scene.add(new THREE.HemisphereLight(PALETTE.hemiSky,PALETTE.hemiGround,1.1));   // 주변광을 줄여 면마다 명암이 생기게
+const sun=new THREE.DirectionalLight("#ffffff",2.4);
+sun.position.copy(W(cx,cy).add(new THREE.Vector3(-span*0.35,span*0.8,span*0.45)));
+sun.target.position.copy(W(cx,cy));
+sun.castShadow=true;
+sun.shadow.mapSize.set(BIG?1536:2048,BIG?1536:2048);
+const sc=sun.shadow.camera, half=span*0.6;
+sc.left=-half;sc.right=half;sc.top=half;sc.bottom=-half;sc.near=1;sc.far=span*3;
+sun.shadow.bias=-0.0005;sun.shadow.radius=4;
+scene.add(sun,sun.target);
+
+// ---------- 바닥
+const floor=new THREE.Mesh(new THREE.PlaneGeometry((bx1-bx0+8)*CS,(by1-by0+8)*CS),
+  new THREE.MeshStandardMaterial({color:PALETTE.floor,roughness:0.95}));
+floor.rotation.x=-Math.PI/2;floor.position.copy(W(cx,cy,0));floor.receiveShadow=true;scene.add(floor);
+
+// 보관구역: 격자선, 통로(밝은 바닥), 통로 가장자리 안전선
+const storage=D.zones.find(z=>z[0]==='storage')||['storage','',-0.5,D.width-0.5,-0.5,D.height-0.5];
+const gx0=Math.ceil(storage[2]),gx1=Math.floor(storage[3]),gy0=Math.ceil(storage[4]),gy1=Math.floor(storage[5]);
+const slotSet=new Set(D.slots.map(s=>s[0]+','+s[1]));
+{
+  const v=[];
+  for(let x=gx0;x<=gx1+1;x++){const a=W(x-0.5,gy0-0.5,0.003),b=W(x-0.5,gy1+0.5,0.003);v.push(a.x,a.y,a.z,b.x,b.y,b.z)}
+  for(let y=gy0;y<=gy1+1;y++){const a=W(gx0-0.5,y-0.5,0.003),b=W(gx1+0.5,y-0.5,0.003);v.push(a.x,a.y,a.z,b.x,b.y,b.z)}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));
+  scene.add(new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:PALETTE.grid})));
+  const aisles=[];
+  for(let x=gx0;x<=gx1;x++)for(let y=gy0;y<=gy1;y++)if(!slotSet.has(x+','+y))aisles.push([x,y]);
+  const tile=new THREE.PlaneGeometry(CS*0.98,CS*0.98);tile.rotateX(-Math.PI/2);
+  const am=new THREE.InstancedMesh(tile,new THREE.MeshStandardMaterial({color:PALETTE.aisle,roughness:0.9}),Math.max(1,aisles.length));
+  const m=new THREE.Matrix4();aisles.forEach(([x,y],i)=>{m.makeTranslation(W(x,y,0.002));am.setMatrixAt(i,m)});
+  am.count=aisles.length;am.receiveShadow=true;scene.add(am);
+  // 보관 칸과 통로가 맞닿는 변에 얇은 노란 안전선
+  const sv=[], e=0.5, inset=0.06;
+  for(const [x,y] of D.slots){
+    for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+      if(slotSet.has((x+dx)+','+(y+dy)))continue;
+      const ox=x+dx*(e-inset), oy=y+dy*(e-inset), px=dy?e:0, py=dx?e:0;
+      const a=W(ox-px,oy-py,0.006),b=W(ox+px,oy+py,0.006);sv.push(a.x,a.y,a.z,b.x,b.y,b.z)}}
+  const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(sv,3));
+  scene.add(new THREE.LineSegments(sg,new THREE.LineBasicMaterial({color:PALETTE.safety})));
+}
+
+// ---------- 표시용 구역 (반투명) + 바닥 라벨
+function textPlane(text,maxW,hgt){
+  const c=document.createElement('canvas'),k=c.getContext('2d'),fs=64;
+  k.font=`700 ${fs}px "Pretendard Variable","Noto Sans KR","Malgun Gothic",sans-serif`;
+  const tw=Math.ceil(k.measureText(text).width)+24;c.width=tw;c.height=fs+28;
+  k.font=`700 ${fs}px "Pretendard Variable","Noto Sans KR","Malgun Gothic",sans-serif`;
+  k.fillStyle=PALETTE.label;k.textBaseline='middle';k.fillText(text,12,c.height/2);
+  const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;
+  let h=hgt,w=h*c.width/c.height;if(w>maxW){w=maxW;h=w*c.height/c.width}
+  const g=new THREE.PlaneGeometry(w,h);g.rotateX(-Math.PI/2);
+  return new THREE.Mesh(g,new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false}));
+}
+for(const z of D.zones){
+  const kind=z[0].split('_')[0];
+  const w=(z[3]-z[2])*CS,h=(z[5]-z[4])*CS,mx=(z[2]+z[3])/2,my=(z[4]+z[5])/2;
+  if(kind!=='storage'){
+    const g=new THREE.PlaneGeometry(w,h);g.rotateX(-Math.PI/2);
+    const mesh=new THREE.Mesh(g,new THREE.MeshBasicMaterial({color:PALETTE.zone[kind]||'#E5E7EB',transparent:true,
+      opacity:PALETTE.zoneOpacity,depthWrite:false}));
+    mesh.position.copy(W(mx,my,0.004));scene.add(mesh);
+  }
+  const lab=textPlane(z[1],Math.max(w,h)*0.6,Math.min(0.9*CS,Math.min(w,h)*0.45));
+  if(kind==='storage'){lab.position.copy(W(z[2]+0.5,z[5]+0.9,0.02));lab.geometry.translate(lab.geometry.parameters.width/2,0,0)}
+  else if(kind==='pickpack'){lab.scale.setScalar(0.75);lab.position.copy(W(mx,my,0.02));const off=OUT[z[0].split('_')[1]]||[0,-1];lab.position.add(new THREE.Vector3(off[0]*h*0.3,0,-off[1]*h*0.3))}
+  else lab.position.copy(W(mx,my,0.02));
+  if(w<h&&kind!=='storage')lab.rotation.y=Math.PI/2;
+  scene.add(lab);
+}
+
+// ---------- Pod 랙 (InstancedMesh 2개: 금속 프레임, 적재물 박스)
+const RACK_H=2.0, FOOT=0.9*CS;
+function rackGeometry(){
+  const parts=[], post=0.05, f=FOOT/2-post/2;
+  for(const [sx,sz] of [[-1,-1],[1,-1],[-1,1],[1,1]]){const g=new THREE.BoxGeometry(post,RACK_H,post);g.translate(sx*f,RACK_H/2,sz*f);parts.push(g)}
+  for(const y of [0.38,0.88,1.38,1.92]){const g=new THREE.BoxGeometry(FOOT,0.03,FOOT);g.translate(0,y,0);parts.push(g)}
+  return mergeGeometries(parts);
+}
+function cargoGeometry(){
+  const parts=[], b=FOOT*0.78;
+  [[0.40,0.32],[0.90,0.32],[1.40,0.32],[1.94,0.20]].forEach(([y,h],i)=>{const g=new THREE.BoxGeometry(b*(i%2?0.92:1),h,b*(i%2?0.85:0.95));g.translate(0,y+h/2,0);parts.push(g)});
+  return mergeGeometries(parts);
+}
+const rackMesh=new THREE.InstancedMesh(rackGeometry(),new THREE.MeshStandardMaterial({color:PALETTE.rack,metalness:0.15,roughness:0.5}),NP);
+const cargoMesh=new THREE.InstancedMesh(cargoGeometry(),new THREE.MeshStandardMaterial({color:'#ffffff',roughness:0.7}),NP);
+rackMesh.castShadow=cargoMesh.castShadow=true;rackMesh.receiveShadow=cargoMesh.receiveShadow=true;
+rackMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);cargoMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const cLow=new THREE.Color(PALETTE.heatLow),cMid=new THREE.Color(PALETTE.heatMid),cHigh=new THREE.Color(PALETTE.heatHigh);
+function heatColor(v){v=Math.max(0,Math.min(1,v));return v<0.5?cLow.clone().lerp(cMid,v*2):cMid.clone().lerp(cHigh,(v-0.5)*2)}
+for(let p=0;p<NP;p++)cargoMesh.setColorAt(p,heatColor(D.podHeat[p]));
+scene.add(rackMesh,cargoMesh);
+
+// ---------- AMR (몸체 + 상태 띠)
+const AMR_R=0.36*CS, AMR_H=0.22, BAND_H=0.07;
+const bodyG=new THREE.CylinderGeometry(AMR_R,AMR_R*1.02,AMR_H,28);bodyG.translate(0,AMR_H/2+0.02,0);
+const bandG=new THREE.CylinderGeometry(AMR_R*0.96,AMR_R*0.96,BAND_H,28);bandG.translate(0,AMR_H+0.02+BAND_H/2,0);
+const bodyMesh=new THREE.InstancedMesh(bodyG,new THREE.MeshStandardMaterial({color:PALETTE.amrBody,roughness:0.4,metalness:0.1}),R);
+const bandMesh=new THREE.InstancedMesh(bandG,new THREE.MeshStandardMaterial({color:'#ffffff',roughness:0.5}),R);
+bodyMesh.castShadow=bandMesh.castShadow=true;
+const SCOL=Object.fromEntries(STATES.map(s=>[s,new THREE.Color(PALETTE.state[s]||'#C8CDD3')]));
+for(let r=0;r<R;r++)bandMesh.setColorAt(r,SCOL[IDLE]);
+scene.add(bodyMesh,bandMesh);
+
+// ---------- 워크스테이션: 작업대 + 작업자 + 대기 버퍼 칸
+const stationMats=[];
+const qVerts=[];
+for(let s=0;s<S;s++){
+  const [x,y]=D.stations[s], [ux,uy]=OUT[SIDE[s]]||[0,-1], px=uy?1:0, py=ux?1:0;   // 벽 방향(px,py)으로 옆에 작업대
+  const mat=new THREE.MeshStandardMaterial({color:PALETTE.station,roughness:0.6});stationMats.push(mat);
+  const tg=new THREE.BoxGeometry(CS*(py?0.6:0.95),0.85,CS*(px?0.6:0.95));
+  const table=new THREE.Mesh(tg,mat);table.position.copy(W(x+px*0.95,y+py*0.95,0.425));table.castShadow=table.receiveShadow=true;scene.add(table);
+  const vest=new THREE.Mesh(new THREE.CapsuleGeometry(0.17,0.6,6,14),new THREE.MeshStandardMaterial({color:PALETTE.worker,roughness:0.7}));
+  vest.position.copy(W(x+px*0.95+ux*0.75,y+py*0.95+uy*0.75,0.55));vest.castShadow=true;scene.add(vest);
+  const head=new THREE.Mesh(new THREE.SphereGeometry(0.12,16,12),new THREE.MeshStandardMaterial({color:PALETTE.workerHead,roughness:0.8}));
+  head.position.copy(vest.position).add(new THREE.Vector3(0,0.55,0));head.castShadow=true;scene.add(head);
+  const lab=textPlane('WS'+s,CS*2,CS*0.55);lab.position.copy(W(x-px*1.0,y-py*1.0,0.02));scene.add(lab);
+  for(let k=0;k<QMAX;k++){   // 대기 버퍼 칸 (2D와 같은 위치: 벽 바깥쪽으로 1.3칸부터)
+    const qx=x+ux*(1.3+k), qy=y+uy*(1.3+k), r=0.42;
+    const c=[[-r,-r],[r,-r],[r,r],[-r,r]].map(([a,b])=>W(qx+a,qy+b,0.008));
+    for(let i=0;i<4;i++){const a=c[i],b=c[(i+1)%4];qVerts.push(a.x,a.y,a.z,b.x,b.y,b.z)}
+  }
+}
+{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(qVerts,3));
+ scene.add(new THREE.LineSegments(g,new THREE.LineBasicMaterial({color:PALETTE.buffer})));}
+
+// ============================================================ 카메라
+const camera=new THREE.PerspectiveCamera(45,1,0.1,span*8);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true;controls.dampingFactor=0.08;controls.maxPolarAngle=Math.PI*0.49;
+controls.minDistance=1.5;controls.maxDistance=span*3;
+let viewMode='all', followR=0;
+function setView(mode){
+  viewMode=mode;
+  for(const [id,m] of [['vAll','all'],['vSt','station'],['vAmr','amr']])$(id).classList.toggle('sel',m===mode);
+  if(mode==='all'){controls.target.copy(W(cx,cy));camera.position.copy(W(cx,cy).add(new THREE.Vector3(0,span*0.75,span*0.75)))}
+  else if(mode==='station'){
+    const sx=D.stations.reduce((a,s)=>a+s[0],0)/S, sy=D.stations.reduce((a,s)=>a+s[1],0)/S;
+    const [ux,uy]=OUT[SIDE[0]]||[0,-1], wide=(Math.max(...D.stations.map(s=>s[0]))-Math.min(...D.stations.map(s=>s[0]))+6)*CS;
+    controls.target.copy(W(sx-ux*2,sy-uy*2));
+    camera.position.copy(W(sx+ux*9,sy+uy*9,Math.max(5,wide*0.32)));
+  }else{
+    const q=robotAt(followR,now);const p=W(q.x,q.y);controls.target.copy(p);
+    camera.position.copy(p.clone().add(new THREE.Vector3(-4*CS,5*CS,6*CS)));
+  }
+  controls.update();
+}
+$('amrSel').innerHTML=Array.from({length:R},(_,r)=>`<option value="${r}">AMR ${r}</option>`).join('');
+$('vAll').onclick=()=>setView('all');$('vSt').onclick=()=>setView('station');
+$('vAmr').onclick=()=>{followR=+$('amrSel').value;setView('amr')};
+$('amrSel').onchange=()=>{followR=+$('amrSel').value;setView('amr')};
+
+function resize(){
+  const w=stage.clientWidth,h=stage.clientHeight;
+  renderer.setSize(w,h);camera.aspect=w/h;camera.updateProjectionMatrix();
+}
+window.addEventListener('resize',()=>{resize();dirty=true});
+
+// ============================================================ 매 프레임 갱신
+const M=new THREE.Matrix4(), Q=new THREE.Quaternion(), ONE=new THREE.Vector3(1,1,1), V=new THREE.Vector3();
+const LIFT_H=0.1;
+let now=D.t0, playing=false, last=null;
+function liftHeight(q){        // Pod 들기: 0 → 0.1 m, 내려놓기: 0.1 → 0, 운반 중: 0.1 m
+  if(!q.g)return 0;
+  const f=q.g.t1>q.g.t0?Math.max(0,Math.min(1,(now-q.g.t0)/(q.g.t1-q.g.t0))):1;
+  if(q.st===LIFT)return LIFT_H*f;
+  if(q.st===DROP)return LIFT_H*(1-f);
+  return LIFT_H;
+}
+function update(){
+  const robots=[],queue=Array.from({length:S},()=>[]);let picking=0;const pickSt=new Array(S).fill(false);
+  for(let r=0;r<R;r++){const q=robotAt(r,now);robots.push(q);
+    if(q.st==='스테이션 대기')queue[q.g.tgt].push(q);else if(q.st==='피킹'){pickSt[q.g.tgt]=true}}
+  for(let s=0;s<S;s++){queue[s].sort((a,b)=>a.g.t0-b.g.t0);stationMats[s].color.set(pickSt[s]?PALETTE.stationPick:PALETTE.station)}
+  const carried=new Map();   // pod → [x, y, 들린 높이]
+  const hide=new Array(R).fill(false);
+  robots.forEach((q,r)=>{
+    let x=q.x,y=q.y;
+    if(q.st==='스테이션 대기'){const k=queue[q.g.tgt].indexOf(q);const [ux,uy]=OUT[SIDE[q.g.tgt]]||[0,-1];
+      if(k>=QMAX)hide[r]=true;x+=ux*(1.3+k);y+=uy*(1.3+k)}
+    q.px=x;q.py=y;
+    if(q.g&&q.g.pod>=0&&(CARRY.has(q.st)||q.st===LIFT||q.st===DROP))carried.set(q.g.pod,[x,y,liftHeight(q),hide[r]]);
+    const s=hide[r]?0.0001:1;
+    M.compose(W(x,y,0),Q,V.set(s,s,s));bodyMesh.setMatrixAt(r,M);bandMesh.setMatrixAt(r,M);
+    bandMesh.setColorAt(r,SCOL[q.st]||SCOL[IDLE]);
+  });
+  for(let p=0;p<NP;p++){
+    const c=carried.get(p);
+    if(c){if(c[3])M.makeScale(0,0,0);else M.compose(W(c[0],c[1],c[2]),Q,ONE)}
+    else{const sl=podAt(p,now);
+      if(sl<0){M.makeScale(0,0,0)}           // 기록상 운반 중인데 이 구간에 보이는 AMR이 없음 → 숨김
+      else{const s=D.slots[sl];M.compose(W(s[0],s[1],0),Q,ONE)}}
+    rackMesh.setMatrixAt(p,M);cargoMesh.setMatrixAt(p,M);
+  }
+  for(const m of [bodyMesh,bandMesh,rackMesh,cargoMesh])m.instanceMatrix.needsUpdate=true;
+  bandMesh.instanceColor.needsUpdate=true;
+  if(viewMode==='amr'){const q=robots[followR];const p=W(q.px,q.py);const d=p.clone().sub(controls.target);
+    controls.target.add(d);camera.position.add(d)}
+  panel(robots,pickSt);
+}
+
+// ============================================================ 패널
+function fmt(t){t=Math.max(0,t);const m=Math.floor(t/60),s=Math.floor(t%60);return m+':'+(s<10?'0':'')+s}
+function sampleAt(t){let v=D.samples[0]||[0,0,0];for(const s of D.samples){if(s[0]<=t)v=s;else break}return v}
+function panel(robots,pickSt){
+  if(D.static)return;   // 레이아웃 보기: 재생 패널 없음
+  $('clock').textContent=fmt(now);
+  const warm=now<D.warmup;$('phase').textContent=warm?'워밍업 (KPI 제외)':'KPI 집계 구간';$('phase').className='tag'+(warm?'':' on');
+  const cnt={};for(const q of robots)cnt[q.st]=(cnt[q.st]||0)+1;
+  $('nBusy').textContent=(R-(cnt[IDLE]||0))+' / '+R;
+  $('nPick').textContent=pickSt.filter(Boolean).length+' / '+S;
+  $('nDone').textContent=D.doneBefore+upper(D.done,now);
+  $('nBack').textContent=sampleAt(now)[1];
+  $('states').innerHTML=STATES.map(n=>{const v=cnt[n]||0,c=PALETTE.state[n];return `<div class="srow"><i class="sw" style="background:${c}"></i><span>${n}</span><span class="mono" style="text-align:right">${v}</span></div><div class="sbar"><i style="width:${100*v/R}%;background:${c}"></i></div>`}).join('');
+  $('scrub').value=Math.round(1000*(now-D.t0)/Math.max(1e-9,D.t1-D.t0));
+}
+$('legend').innerHTML=[
+  ...STATES.map(n=>`<span><i class="sw" style="background:${PALETTE.state[n]};border-radius:50%"></i>AMR ${n}</span>`),
+  `<span><i class="sw" style="background:linear-gradient(90deg,${PALETTE.heatLow},${PALETTE.heatMid},${PALETTE.heatHigh})"></i>Pod 적재물 색 = 담긴 SKU 수요 합(회전율)</span>`,
+  `<span><i class="sw" style="background:${PALETTE.stationPick}"></i>피킹 중 작업대</span>`,
+  `<span><i class="sw" style="border:1.5px solid ${PALETTE.buffer};background:transparent"></i>대기 버퍼 칸 (${QMAX}칸까지 표시)</span>`,
+  `<span><i class="sw" style="background:${PALETTE.safety}"></i>통로 안전선</span>`].join('');
+$('range').textContent=fmt(D.t0)+' ~ '+fmt(D.t1);
+$('note').textContent='2D 보기와 같은 시뮬레이션 기록을 3D로 재생합니다. 마우스 왼쪽 끌기 = 회전, 오른쪽 끌기 = 이동, 휠 = 확대·축소. '
+  +'Pod를 든 AMR은 Pod와 함께 움직이고, 들기·내려놓기 때 Pod가 0.1 m 오르내립니다.'+(D.truncated?' 기록이 많아 구간 뒤쪽을 잘랐습니다.':'');
+if(D.static){   // 레이아웃 보기 (시뮬레이션 전 정지 화면): 재생 바 숨기고 요약 카드
+  document.querySelector('.bar').style.display='none';
+  $('count').innerHTML='<h3>레이아웃 요약</h3>'+[
+    ['격자',`${D.width} × ${D.height}칸`],['크기',`${(D.width*CS).toFixed(0)} × ${(D.height*CS).toFixed(0)} m (한 칸 ${CS} m)`],
+    ['보관 위치',D.nSlots],['Pod',`${D.nPods}개`],['워크스테이션',`${S}개`],['AMR (시작 위치)',`${R}대`],['대기 버퍼',`스테이션당 ${D.buffer}칸`]]
+    .map(([k,v])=>`<div class="kv"><span>${k}</span><b class="mono">${v}</b></div>`).join('');
+  $('legend').innerHTML=[
+    `<span><i class="sw" style="background:${PALETTE.state[IDLE]};border-radius:50%"></i>AMR (시작 위치)</span>`,
+    `<span><i class="sw" style="background:linear-gradient(90deg,${PALETTE.heatLow},${PALETTE.heatMid},${PALETTE.heatHigh})"></i>Pod 적재물 색 = 담긴 SKU 수요 합(회전율)</span>`,
+    `<span><i class="sw" style="background:${PALETTE.station}"></i>워크스테이션 작업대</span>`,
+    `<span><i class="sw" style="border:1.5px solid ${PALETTE.buffer};background:transparent"></i>대기 버퍼 칸 (${QMAX}칸까지 표시)</span>`,
+    `<span><i class="sw" style="background:${PALETTE.safety}"></i>통로 안전선</span>`].join('');
+  $('note').textContent='생성된 레이아웃을 3D로 둘러봅니다(시뮬레이션 전 정지 화면). 마우스 왼쪽 끌기 = 회전, 오른쪽 끌기 = 이동, 휠 = 확대·축소. '
+    +'AMR이 움직이는 모습은 시뮬레이션 실행 후 AMR 움직임 재생에서 3D를 고르면 볼 수 있습니다.';
+}
+
+// ============================================================ 재생
+function setPlaying(v){playing=v;$('play').textContent=v?'⏸ 일시정지':'▶ 재생';$('play').className=v?'':'primary'}
+$('play').onclick=()=>{if(!playing&&now>=D.t1)now=D.t0;setPlaying(!playing)};
+$('back').onclick=()=>{now=D.t0;update();dirty=true};
+$('scrub').oninput=e=>{now=D.t0+(D.t1-D.t0)*e.target.value/1000;update();dirty=true};
+let dirty=true;   // 다시 그릴 일이 있을 때만 렌더 (멈춰 있고 카메라도 그대로면 쉼)
+controls.addEventListener('change',()=>{dirty=true});
+function frame(ts){
+  if(last===null)last=ts;const dt=Math.min(0.1,(ts-last)/1000);last=ts;
+  if(playing){now+=dt*(+$('speed').value);if(now>=D.t1){now=D.t1;setPlaying(false)}update();dirty=true}
+  controls.update();
+  if(dirty){renderer.render(scene,camera);dirty=false}
+  requestAnimationFrame(frame);
+}
+window.__wsim3d={update:()=>update(),render:()=>renderer.render(scene,camera)};   // 성능 측정용
+resize();setView('all');update();requestAnimationFrame(frame);
+</script>
+</body>
+</html>

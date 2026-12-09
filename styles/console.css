@@ -1,0 +1,253 @@
+/* 콘솔 전역 스타일 — 디자인 토큰과 공통 부품 CSS를 이 파일 한 곳에서 관리한다.
+   테마 기본값(포인트 색·배경·글자 크기·둥글기)은 .streamlit/config.toml [theme]에 같은 값으로 둔다.
+   그라데이션은 쓰지 않는다(단색, hover 때만 조금 진하게). */
+@import url("https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable.min.css");
+
+:root {
+  /* 포인트 색 1개 + 중립 회색 단계 */
+  --accent: #5B5BD6; --accent-hover: #4A4AC2; --accent-soft: #EEEEFB; --accent-line: #D5D5F6;
+  --g0: #ffffff; --g25: #fbfbfc; --g50: #fbfbfd; --g100: #f1f3f6; --g200: #e4e7ec; --g300: #d0d5dd;
+  --g400: #98a2b3; --g500: #667085; --g700: #344054; --g900: #101828;
+  /* 상태 색 (배지·배너·게이지·경고 상자·상태 칩이 같이 씀. wsim/palette.py의 BUSY_COLOR와 경고 주황이 같음) */
+  --ok: #16a34a; --ok-soft: #ecfdf3; --ok-line: #abefc6; --ok-ink: #067647;
+  --warn: #f97316; --warn-soft: #fff7ed; --warn-line: #fdba74; --warn-ink: #9a3412;
+  --bad: #dc2626; --bad-soft: #fef2f2; --bad-line: #fecaca; --bad-ink: #b42318;
+  --radius: 10px; --shadow: 0 1px 2px rgba(16, 24, 40, .06); --gap: 16px;
+  /* 옛 이름(부품 CSS에서 씀) */
+  --ink: var(--g900); --muted: var(--g500); --line: var(--g200); --card: var(--g0);
+  --brand: var(--accent); --brand-soft: var(--accent-soft);
+}
+/* Pretendard에 없는 원 숫자(①②③…)는 시스템 한글 글꼴로 (하위 탭·단계 번호가 ⊙로 보이지 않게) */
+@font-face { font-family: "WsimCircled"; unicode-range: U+2460-2473; size-adjust: 128%;
+  src: local("Malgun Gothic"), local("MalgunGothic"), local("Apple SD Gothic Neo"), local("AppleSDGothicNeo-Regular"),
+       local("Noto Sans CJK KR"), local("Noto Sans KR"), local("Segoe UI Symbol"); }
+html, body, [class*="css"], .stApp, button, input, textarea, select {
+  font-family: "WsimCircled", "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif !important;
+}
+.stApp { background: var(--g50); }
+h1, h2, h3, h4, h5 { letter-spacing: -0.01em; color: var(--ink); }
+
+/* ---------- 앱 셸: 본문 폭·여백, Streamlit 기본 상단 막대는 투명(메뉴 버튼만 클릭됨) */
+.block-container { max-width: 1280px; padding: .75rem 2rem 3rem !important; }
+header[data-testid="stHeader"] { background: transparent; height: 3.25rem; pointer-events: none; }
+header[data-testid="stHeader"] button, header[data-testid="stHeader"] [data-testid="stToolbar"],
+header[data-testid="stHeader"] a { pointer-events: auto; }
+/* Streamlit 기본 상단 장식선·배포 버튼·⋮ 메뉴 숨김 (config.toml client.toolbarMode = "minimal"과 함께) */
+[data-testid="stAppDeployButton"], [data-testid="stDecoration"], [data-testid="stMainMenu"] { display: none !important; }
+[data-testid="stMainBlockContainer"] [data-testid="stVerticalBlock"] { gap: var(--gap); }
+
+/* ---------- 페이지 헤더: 연한 포인트 색 띠(테두리 없음) 안에 [번호] 제목 24px + 회색 한 줄(+ ⓘ 자세히) / 오른쪽 버튼 */
+.st-key-page_head { background: rgba(91, 91, 214, .05); border-radius: var(--radius); padding: 18px 20px; margin-top: .25rem; }
+.st-key-ph_left { flex: 1 1 auto; min-width: 0; gap: 6px !important; }
+.ph-title { display: flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 700; color: var(--ink); line-height: 1.25; }
+.ph-n { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
+  background: var(--accent); color: #fff; font-size: 15px; font-weight: 700; }
+.ph-n svg { display: block; }
+.st-key-ph_sub { gap: 4px !important; flex-wrap: wrap; }
+.st-key-ph_sub [data-testid="stMarkdownContainer"] p { color: var(--muted); font-size: 14px; margin: 0; }
+.st-key-page_head [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+.st-key-page_head [data-testid="stMarkdownContainer"] p { margin: 0; }
+.st-key-ph_more button { min-height: 0; padding: 0 2px; }
+.st-key-ph_more button p { color: var(--accent) !important; font-size: 14px; font-weight: 600; }
+.st-key-ph_more button:hover p { text-decoration: underline; }
+.st-key-ph_actions { flex: none; }
+/* 상태 한 줄: 최적화 '솔버 설정' 카드의 Gurobi, AI 도우미 모델 선택 옆 LLM 연결 */
+.gstat, .llm-dot { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--g700); }
+.gstat { margin: -2px 0 6px; }
+.gstat i, .llm-dot i { width: 8px; height: 8px; border-radius: 50%; background: var(--g400); }
+.gstat.ok i, .llm-dot.ok i { background: var(--ok); } .gstat.bad i, .llm-dot.bad i { background: var(--bad); }
+.gstat.bad { color: var(--bad-ink); } .llm-dot { cursor: help; font-size: 12px; color: var(--g500); white-space: nowrap; }
+
+/* ---------- 사이드바: 본문보다 살짝 진한 회색 + 오른쪽 1px 경계선 */
+section[data-testid="stSidebar"] { background: #F7F7FA; border-right: 1px solid var(--line); }
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { padding-top: 0; padding-bottom: .75rem; }
+/* Streamlit 마크다운의 아래쪽 음수 여백 때문에 줄이 겹치지 않게 (사이드바 안) */
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p { margin: 0; }
+section[data-testid="stSidebar"] [data-testid="stVerticalBlock"] { gap: .35rem; }
+/* 브랜드: 옅은 포인트 색 그라데이션 로고 32px + 이름 16px 굵게, 아래 여백 넉넉히 */
+.side-brand { display: flex; align-items: center; gap: .65rem; margin: -2.6rem 3rem 1.1rem 0; position: relative; }
+.side-brand .logo { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+  background: linear-gradient(135deg, #f0f0fd 0%, #dcdcf8 100%); color: var(--accent); border: 1px solid var(--accent-line); }
+.side-brand .name { font-weight: 700; font-size: 16px; line-height: 1.2; color: var(--ink); }
+.side-brand .sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+/* 그룹 라벨 11px · 회색 · 자간 넓게 */
+.side-label { font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--g400); padding: .55rem 0 .2rem .35rem; }
+.side-sep { border-top: 1px solid var(--line); margin: .55rem 0 0; }
+
+/* 메뉴 항목: 번호 배지 + 이름 + 상태 줄, 줄 전체가 링크(page_link의 a::after를 줄 전체로 늘림) */
+[class*="st-key-nav_"] { position: relative; border-radius: 8px; padding: .3rem .5rem .3rem .55rem; min-height: 40px;
+  border-left: 3px solid transparent; gap: .6rem !important; }
+[class*="st-key-nav_"]:hover { background: #ececf2; }
+[class*="st-key-navtx_"] { gap: 0 !important; min-width: 0; }
+[class*="st-key-nav_"] [data-testid="stPageLink"] a { position: static; padding: 0; min-height: 0; background: transparent !important; }
+[class*="st-key-nav_"] [data-testid="stPageLink"] a::after { content: ""; position: absolute; inset: 0; z-index: 1; }
+[class*="st-key-nav_"] [data-testid="stPageLink"] p { font-size: 14px; color: var(--g700); font-weight: 500; line-height: 1.35; }
+.nav-status { font-size: 11.5px; color: var(--g400); line-height: 1.35; }
+[class*="st-key-nav_"][class*="_active"] { background: var(--accent-soft); border-left-color: var(--accent); }
+[class*="st-key-nav_"][class*="_active"] [data-testid="stPageLink"] p { color: var(--accent); font-weight: 700; }
+/* 번호 배지: 미완료 = 흰 배경 + 회색 테두리, 완료 = 보라 배경 + 흰 숫자 */
+.nav-n { position: relative; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px;
+  font-size: 11px; font-weight: 700; color: var(--g500); background: #fff; border: 1px solid var(--g300); }
+[class*="st-key-nav_"][class*="_done"] .nav-n { color: #fff; background: var(--accent); border-color: var(--accent); }
+.nav-n.nav-ic { color: var(--accent); border-color: var(--accent-line); background: #fff; }
+.nav-n svg { display: block; }
+/* 스테퍼 연결선: 배지 가운데에서 다음 단계 배지 가운데까지 (1px 회색, 완료 구간은 보라) */
+[class*="st-key-nav_"][class*="_ln"]::before, [class*="st-key-nav_"][class*="_lk"]::before {
+  content: ""; position: absolute; left: calc(.55rem + 10.5px); top: 50%; height: 100%; width: 1px; background: var(--g300); }
+[class*="st-key-nav_"][class*="_lk"]::before { background: var(--accent); width: 1.5px; }
+.nav-done { color: var(--accent); display: grid; place-items: center; }
+.nav-count { display: inline-block; min-width: 20px; padding: 0 .4rem; border-radius: 999px; text-align: center; font-size: 11px;
+  font-weight: 700; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); }
+[class*="st-key-nav_"] [data-testid="stMarkdownContainer"] p { margin: 0; }
+
+/* 최근 시나리오 (가운데 영역: 화면이 낮으면 여기만 스크롤) */
+[class*="st-key-rsrow_"] { position: relative; border-radius: 8px; padding: .2rem .45rem; gap: .4rem !important; min-height: 34px;
+  flex-wrap: nowrap !important; }
+[class*="st-key-rsrow_"] > * { flex-shrink: 0; }
+[class*="st-key-rsrow_"]:hover { background: #ececf2; }
+[class*="st-key-rsrow_"] > :has(.stButton), [class*="st-key-rsrow_"] .stButton { min-width: 0; flex: 1 1 auto; flex-shrink: 1; }
+[class*="st-key-rsrow_"] .stButton button { justify-content: flex-start; min-height: 0; padding: 0; position: static; }
+[class*="st-key-rsrow_"] .stButton button::after { content: ""; position: absolute; inset: 0; }
+[class*="st-key-rsrow_"] .stButton button p { font-size: 13px; color: var(--g700); font-weight: 500; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; text-align: left; }
+[class*="st-key-rsrow_"] [data-testid="stMarkdownContainer"] p { font-size: 11px; }
+.rs-kpi { font-size: 11.5px; color: var(--g500); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 세로 배치: 위(브랜드·메뉴) 고정 · 가운데(최근 시나리오) 스크롤 · 아래(하단) 바닥 고정 */
+section[data-testid="stSidebar"] [data-testid="stSidebarContent"] { overflow: hidden; }
+section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] > div > [data-testid="stVerticalBlock"] {
+  height: calc(100vh - 4.75rem); flex-wrap: nowrap; }
+section[data-testid="stSidebar"] [data-testid="stLayoutWrapper"]:has(> .st-key-side_recent) {
+  flex: 1 1 auto !important; min-height: 0; overflow-y: auto; overflow-x: hidden; }
+section[data-testid="stSidebar"] [data-testid="stLayoutWrapper"]:has(> .st-key-side_foot) { flex: none !important; margin-top: auto; }
+/* 하단: 얇은 구분선 → 이 콘솔은? → 작성자 두 줄(12px, 소속 연한 회색 · 이름 진한 회색 500) → 버전(가장 작게) */
+.st-key-side_foot { gap: 0 !important; border-top: 1px solid var(--line); padding-top: .35rem; }
+.st-key-side_about button p { font-size: 13px; color: var(--g500); display: inline-flex; align-items: center; gap: 6px; }
+.st-key-side_about button p::before { content: ""; width: 14px; height: 14px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23667085' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 8h.01'/%3E%3C/svg%3E") no-repeat center / contain; }
+.side-author { padding: .3rem .3rem 0; font-size: 12px; line-height: 1.5; }
+.side-author .aff { color: var(--g400); }
+.side-author .name { color: var(--g700); font-weight: 500; }
+.side-ver { font-size: 10.5px; color: var(--g400); padding: .15rem .3rem 0; }
+.about-foot { border-top: 1px solid var(--line); margin-top: .4rem; padding-top: .5rem; font-size: 12px; color: var(--g500); line-height: 1.6; }
+.st-key-side_foot button p { font-size: 13px; color: var(--g500); }
+
+/* ---------- 하위 탭 (창고 설정 ①②③, 시나리오별 상세 등 모든 페이지): 14px, 선택 = 보라 밑줄 2px + 굵게, 나머지 회색 */
+div[data-testid="stTab"] p { font-size: 14px; font-weight: 500; color: var(--g500); }
+div[data-testid="stTab"]:hover p { color: var(--g700); }
+div[data-testid="stTab"][aria-selected="true"] p { color: var(--accent); font-weight: 700; }
+div[data-baseweb="tab-highlight"] { background-color: var(--accent) !important; height: 2px !important; }
+div[data-baseweb="tab-border"] { background-color: var(--line) !important; height: 1px !important; }
+/* 슬라이더 + 숫자 입력칸이 같이 있는 곳(빈 셀 비율·수요 편중도 등): 값은 입력칸에 보이므로 슬라이더 위 값 라벨은 숨김 */
+[class*="-slider"] [data-testid="stSliderThumbValue"] { display: none; }
+div[data-testid="stTabPanel"] { padding-top: .75rem; }
+
+/* ---------- 카드 (테두리 컨테이너·패널): 둥글기 10px, 그림자 1단계 */
+div[data-testid="stVerticalBlockBorderWrapper"]:has(> div > div[data-testid="stVerticalBlock"]),
+[class*="st-key-panel_"] {
+  background: var(--card); border: 1px solid var(--line) !important; border-radius: var(--radius) !important; box-shadow: var(--shadow); }
+[class*="st-key-panel_"] { padding: 1rem 1.1rem; }
+
+/* ---------- KPI 카드 */
+div[data-testid="stMetric"] { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: .75rem 1rem; box-shadow: var(--shadow); }
+div[data-testid="stMetricLabel"] p { color: var(--muted); font-weight: 600; font-size: 13px; }
+div[data-testid="stMetricValue"] { font-size: 1.6rem; font-weight: 700; color: var(--ink); }
+
+/* ---------- 버튼: 기본 버튼은 단색 포인트 색, hover 때만 조금 진하게 */
+.stButton > button, .stDownloadButton > button, [data-testid="stPopover"] button { border-radius: var(--radius); font-weight: 600; }
+.stButton > button[data-testid="stBaseButton-primary"], .stDownloadButton > button[data-testid="stBaseButton-primary"] {
+  background: var(--accent); border: 1px solid var(--accent); color: #fff; }
+.stButton > button[data-testid="stBaseButton-primary"]:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.stButton > button[data-testid="stBaseButton-primary"]:disabled { background: var(--g200); border-color: var(--g200); color: var(--g400); }
+
+/* ---------- 입력·기타 */
+div[data-baseweb="select"] > div, div[data-baseweb="input"], .stNumberInput input, .stTextInput input { border-radius: 8px !important; }
+details[data-testid="stExpander"] { border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); }
+div[data-testid="stAlert"] { border-radius: var(--radius); }
+.small-note { color: var(--muted); font-size: 13px; }
+
+/* ---------- 결과 한 줄 요약 + 판정 배지 */
+.res-head { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius);
+  padding: .85rem 1.1rem; margin: .3rem 0 1rem; box-shadow: var(--shadow); }
+.res-head .res-title { font-size: 12px; font-weight: 700; letter-spacing: .06em; color: var(--muted); }
+.res-head .res-line { font-size: 16px; font-weight: 700; color: var(--ink); margin: .2rem 0 .55rem; }
+.badge { display: inline-flex; align-items: center; gap: .3rem; padding: .14rem .6rem; border-radius: 999px;
+  font-size: 12px; font-weight: 700; margin: 0 .35rem .2rem 0; border: 1px solid; }
+.badge.ok { background: var(--ok-soft); color: var(--ok-ink); border-color: var(--ok-line); }
+.badge.warn { background: var(--warn-soft); color: var(--warn-ink); border-color: var(--warn-line); }
+.badge.bad { background: var(--bad-soft); color: var(--bad-ink); border-color: var(--bad-line); }
+.badge.info { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-line); }
+.res-why { font-size: 12px; color: var(--muted); }
+
+/* ---------- AI 도우미 대화 카드: 안쪽만 스크롤, 사용자 말풍선은 오른쪽(포인트 색), 에이전트 말풍선은 왼쪽 흰색 */
+.st-key-agent_scroll { background: var(--g100); border: 1px solid var(--line); border-radius: var(--radius); padding: .7rem .6rem; }
+.ag-urow { display: flex; justify-content: flex-end; margin: .2rem 0 .1rem; }
+.ag-ububble { max-width: 75%; background: var(--accent); color: #fff; border-radius: 14px 14px 4px 14px; padding: .55rem .95rem;
+  white-space: pre-wrap; word-break: keep-all; line-height: 1.5; }
+[class*="st-key-aga_"] { max-width: 92%; background: #fff; border: 1px solid var(--line); border-radius: 14px 14px 14px 4px;
+  padding: .75rem 1rem; box-shadow: var(--shadow); }
+[class*="st-key-agprop_"] { background: #fbfbff !important; border-color: var(--accent-line) !important; }
+.st-key-agent_chips { padding-top: .2rem; }
+.st-key-agent_chips [data-testid="stMarkdownContainer"] p { margin: 0; }
+
+/* ---------- 실행 페이지 공통: 단계 카드(번호 제목 16px), 높이 맞춘 줄(eqrow), 결정 지점 소제목, 모델 크기 게이지 */
+.step-h { display: flex; align-items: center; gap: .55rem; font-size: 16px; font-weight: 700; color: var(--ink); margin: .1rem 0 .6rem; }
+.step-n { flex: none; width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; font-size: 13px;
+  color: #fff; background: var(--accent); }
+[class*="st-key-eqrow_"] { align-items: stretch !important; }
+[class*="st-key-eqrow_"] > [data-testid="stLayoutWrapper"] { flex: 1 1 0 !important; min-width: 320px; }
+[class*="st-key-eqrow_"] > [data-testid="stLayoutWrapper"] > [data-testid="stVerticalBlock"] { height: 100%; }
+[class*="st-key-eqcol_"] > [data-testid="stLayoutWrapper"]:last-child { flex-grow: 1; }
+[class*="st-key-eqrow_"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-w1_"]) { flex-grow: 1.4 !important; min-width: 220px; }
+[class*="st-key-eqrow_"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-w2_"]) { flex-grow: 2 !important; }
+[class*="st-key-eqrow_"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-w3_"]) { flex-grow: 3 !important; }
+[class*="st-key-eqrow_"] > [data-testid="stLayoutWrapper"]:has(> [class*="st-key-w4_"]) { flex-grow: 4 !important; }
+/* 창고 설정 미리보기: 스크롤해도 따라옴 (오른쪽 열을 줄 높이만큼 늘리고, 패널을 감싼 요소를 sticky로) */
+[data-testid="stHorizontalBlock"]:has(.st-key-wh_preview) { align-items: stretch; }
+[data-testid="stColumn"]:has(.st-key-wh_preview) > [data-testid="stVerticalBlock"] { height: 100%; }
+[data-testid="stLayoutWrapper"]:has(> .st-key-wh_preview), .st-key-wh_preview { position: sticky; top: 1rem; align-self: flex-start; }
+.st-key-wh_preview [data-testid="stPlotlyChart"] { margin: 0 -1px; }
+/* 미리보기 범례(2열) · 하위 탭별 미리보기 */
+.lg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; font-size: 12px; color: var(--g700); margin: 2px 0 6px; }
+.lg-grid > div.wide { grid-column: span 2; }
+.lg-grid > div { display: flex; align-items: center; gap: 7px; line-height: 1.35; }
+.lg-sw { flex: none; width: 12px; height: 12px; border-radius: 3px; }
+.lg-grad { flex: none; width: 36px; height: 10px; border-radius: 3px; }
+.lg-tri { flex: none; width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 11px solid; }
+.lg-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #1e2a5a; }
+.pv-title { font-size: 15px; font-weight: 700; color: var(--ink); margin-top: 4px; }
+.kv-tip { font-style: normal; color: var(--g400); cursor: help; font-size: 12px; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: .28rem .9rem; font-size: 13px; margin: .2rem 0 .7rem; }
+.kv > div { display: contents; }
+.kv span { color: var(--muted); }
+.kv b { color: var(--ink); font-weight: 600; text-align: right; }
+[class*="st-key-eqcol_"] > [data-testid="stLayoutWrapper"]:last-child > [data-testid="stVerticalBlock"] { height: 100%; }
+.stage-h { display: flex; align-items: center; gap: .5rem; font-size: 16px; font-weight: 700; color: var(--ink); margin: 0 0 .5rem; }
+.stage-n { flex: none; padding: .06rem .5rem; border-radius: 999px; font-size: 11px; font-weight: 700;
+  color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.gauge { border: 1px solid var(--line); border-radius: var(--radius); padding: .55rem .8rem; margin: .4rem 0 .5rem; font-size: 13px; }
+.gauge .gauge-bar { height: 6px; border-radius: 99px; background: var(--g100); margin-top: .45rem; overflow: hidden; }
+.gauge .gauge-bar span { display: block; height: 100%; border-radius: 99px; }
+.gauge.ok { background: var(--ok-soft); border-color: var(--ok-line); } .gauge.ok .gauge-bar span { background: var(--ok); }
+.gauge.warn { background: #fffbeb; border-color: #fde68a; } .gauge.warn .gauge-bar span { background: #f59e0b; }
+.gauge.over { background: var(--bad-soft); border-color: var(--bad-line); } .gauge.over .gauge-bar span { background: var(--bad); }
+
+/* ---------- 시나리오 비교: KPI 카드 높이 통일, 모델 경고(주황), 비교표, 흐름 칩 */
+[class*="st-key-kpicards_"] div[data-testid="stMetric"] { min-height: 118px; }
+[class*="st-key-warnbox_"] { background: var(--warn-soft); border: 1px solid var(--warn-line); border-left: 4px solid var(--warn);
+  border-radius: var(--radius); padding: .7rem .9rem; color: var(--warn-ink); }
+[class*="st-key-warnbox_"] p { color: var(--warn-ink); }
+table.cmp { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+table.cmp th { text-align: right; padding: .45rem .6rem; border-bottom: 2px solid var(--line); color: var(--ink); background: var(--g50); }
+table.cmp th:first-child, table.cmp td.kn { text-align: left; }
+table.cmp td { padding: .4rem .6rem; border-bottom: 1px solid var(--g100); vertical-align: top; }
+table.cmp td.v { text-align: right; font-variant-numeric: tabular-nums; }
+table.cmp tr.grp td { background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 12px; letter-spacing: .04em; }
+table.cmp .dir { color: var(--muted); font-size: 12px; } table.cmp .info { color: var(--g400); font-size: 11px; cursor: help; }
+table.cmp .ci { color: var(--muted); font-size: 12px; }
+table.cmp .dv { display: inline-block; margin-top: .15rem; padding: .05rem .45rem; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.flow { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin: .4rem 0 .2rem; }
+.flow-chip { padding: .2rem .6rem; border-radius: 999px; font-size: 12px; background: var(--g100); border: 1px solid var(--line); color: var(--ink); }
+.flow-chip.dec { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); font-weight: 700; }
+.flow-arrow { color: var(--g400); font-weight: 700; }

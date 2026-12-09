@@ -1,0 +1,10 @@
+streamlit>=1.50
+plotly>=5.20
+simpy>=4.1
+numpy>=1.26
+pandas>=2.1
+scipy>=1.11
+# Gurobi는 선택 사항입니다. pip 버전에는 변수·제약 2000개까지 쓸 수 있는 제한 라이선스가 들어 있습니다.
+# 설치에 실패하거나 라이선스가 없어도 콘솔은 휴리스틱만으로 정상 동작합니다.
+gurobipy>=11
+matplotlib>=3.8   # examples/benchmark.py 그래프용

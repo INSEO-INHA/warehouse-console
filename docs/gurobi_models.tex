@@ -1,0 +1,185 @@
+% 로봇 창고 시뮬레이션 콘솔 — Gurobi MILP 모델 정리
+% 컴파일: XeLaTeX (Overleaf: Menu → Compiler → XeLaTeX)
+% 코드 기준: wsim/rmfs/policies.py (pod_gurobi_cover, robot_gurobi), wsim/rmfs/static_plan.py (solve_milp)
+\documentclass[11pt,a4paper]{article}
+\usepackage{kotex}
+\usepackage{amsmath,amssymb}
+\usepackage[margin=25mm]{geometry}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+
+\title{RMFS 콘솔의 Gurobi 최적화 모델}
+\author{}
+\date{}
+
+\begin{document}
+\maketitle
+
+콘솔에는 세 개의 MILP 모델이 들어 있다.
+모델 1·2는 동적 시뮬레이션 안에서 \emph{결정 시점마다} 그 순간의 하위 문제를 푸는 근시안적(myopic) 모델이고,
+모델 3은 주문 묶음 하나를 고정해 한 번에 푸는 정적 모델이다.
+
+\begin{center}
+\begin{tabular}{@{}llll@{}}
+\toprule
+ & 모델 & 코드 위치 & 쓰이는 곳 \\
+\midrule
+1 & Pod 선택 (최적 커버) & \texttt{policies.py: pod\_gurobi\_cover} & 최적화 시뮬레이션 \\
+2 & 로봇 배정 (할당) & \texttt{policies.py: robot\_gurobi} & 최적화 시뮬레이션 \\
+3 & 정적 계획 (makespan) & \texttt{static\_plan.py: solve\_milp} & 참고: 정적 계획 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%======================================================================
+\section{모델 1: Pod 선택 (최적 커버)}
+
+결정 시점에 아직 Pod가 정해지지 않은 주문 라인들을 보고, 어떤 Pod를 어느 스테이션으로 보낼지 정한다.
+
+\paragraph{집합}
+\begin{itemize}[nosep]
+  \item $S$: 대기 버퍼에 여유가 있고 미처리 라인이 있는 스테이션
+  \item $L$: Pod가 정해지지 않은 주문 라인
+  \item $C \subseteq P \times S$: 후보 Pod--스테이션 조합 $c=(p,s)$.
+        스테이션마다 처리 가능한 라인 수가 많은 순(동점이면 가까운 순)으로 상위 $K=20$개 Pod만 남긴다.
+        $P$는 현재 다른 작업에 묶이지 않은 Pod이다.
+  \item $L_c \subseteq L$: 조합 $c=(p,s)$로 처리할 수 있는 라인
+        (스테이션 $s$에 배정되었고 SKU가 Pod $p$에 있는 라인)
+\end{itemize}
+
+\paragraph{파라미터}
+\begin{itemize}[nosep]
+  \item $d_c$: Pod $p$의 보관 위치에서 스테이션 $s$까지의 거리,\quad
+        $d_{\max} = \max_{c\in C} d_c + 1$
+  \item $\lambda = 0.5$: 거리 패널티 가중치
+  \item $N$: 이번 시점에 만들 수 있는 최대 작업 수(유휴 로봇 수)
+  \item $\rho_s$: 스테이션 $s$의 대기 버퍼 여유
+\end{itemize}
+
+\paragraph{결정변수}
+\[
+y_c \in \{0,1\}\ \ (c\in C),\qquad
+w_{lc} \in \{0,1\}\ \ (c\in C,\ l\in L_c)
+\]
+$y_c=1$이면 Pod $p$를 스테이션 $s$로 보내고, $w_{lc}=1$이면 라인 $l$을 그 방문에서 처리한다.
+
+\paragraph{정식화}
+\begin{align}
+\max\quad & \sum_{c\in C}\sum_{l\in L_c} w_{lc} \;-\; \lambda \sum_{c\in C} \frac{d_c}{d_{\max}}\, y_c \\
+\text{s.t.}\quad
+& w_{lc} \le y_c && \forall c\in C,\ l\in L_c \\
+& \sum_{c:\, l\in L_c} w_{lc} \le 1 && \forall l\in L \\
+& \sum_{s:\,(p,s)\in C} y_{(p,s)} \le 1 && \forall p\in P \\
+& \sum_{c\in C} y_c \le N \\
+& \sum_{p:\,(p,s)\in C} y_{(p,s)} \le \rho_s && \forall s\in S \\
+& y_c,\ w_{lc} \in \{0,1\}
+\end{align}
+
+(2) 보낸 Pod로만 라인을 처리한다.
+(3) 라인은 한 번만 처리한다.
+(4) Pod 하나는 한 스테이션에만 간다.
+(5) 유휴 로봇 수 이하로 작업을 만든다.
+(6) 스테이션 대기 버퍼를 넘지 않는다.
+
+\paragraph{크기}
+변수 $|C| + \sum_c |L_c|$개, 제약 $\sum_c |L_c| + |L| + |P| + 1 + |S|$개 안팎.
+
+%======================================================================
+\section{모델 2: 로봇 배정 (할당)}
+
+모델 1(또는 규칙)이 만든 작업을 유휴 로봇에 배정한다.
+
+\paragraph{집합·파라미터}
+$I$: 유휴 로봇, $J$: 작업,
+$c_{ij}$: 로봇 $i$의 현재 위치에서 작업 $j$의 Pod까지 거리(빈차 이동거리).
+
+\paragraph{결정변수}
+$x_{ij}\in\{0,1\}$: 로봇 $i$에 작업 $j$를 배정하면 1.
+
+\paragraph{정식화}
+\begin{align}
+\min\quad & \sum_{i\in I}\sum_{j\in J} c_{ij}\, x_{ij} \\
+\text{s.t.}\quad
+& \sum_{j\in J} x_{ij} \le 1 && \forall i\in I \\
+& \sum_{i\in I} x_{ij} \le 1 && \forall j\in J \\
+& \sum_{i\in I}\sum_{j\in J} x_{ij} = \min(|I|,|J|) \\
+& x_{ij}\in\{0,1\}
+\end{align}
+
+고전적인 (직사각형) 할당 문제이다. 제약행렬이 완전 단모듈(totally unimodular)이라
+LP 완화로도 정수해가 나오며, 헝가리안 알고리즘과 같은 최적값을 준다.
+콘솔에서는 솔버 연동 구조를 보여 주는 예시로 둔다.
+
+%======================================================================
+\section{모델 3: 정적 계획 (makespan 최소화)}
+
+주문 묶음 하나(라인과 그 스테이션 배정)를 고정하고,
+Pod 방문, 방문의 로봇 배정, 라인의 Pod 할당을 동시에 정해 완료 시각(makespan)을 최소화한다.
+
+\paragraph{집합}
+\begin{itemize}[nosep]
+  \item $L$: 라인. 라인 $i$의 스테이션은 $s(i)$로 고정
+  \item $P_i$: 라인 $i$의 SKU를 가진 후보 Pod
+  \item $K = \{(p,s(i)) : i\in L,\ p\in P_i\}$: 가능한 방문(Pod--스테이션 쌍)
+  \item $R$: 로봇,\quad $S$: 스테이션
+\end{itemize}
+
+\paragraph{파라미터}
+\begin{itemize}[nosep]
+  \item $t_k$: 방문 $k=(p,s)$ 한 번의 왕복 시간
+        $= 2\, d_{ps}\, \ell / v + 2\, \tau^{\text{lift}} + h$
+        ($\ell$: 셀 크기, $v$: AMR 속도, $h$: 스테이션 Pod 교체 시간)
+  \item $h$: 방문당 스테이션 처리 시간(Pod 교체)
+  \item $\pi_s = \sum_{i:\, s(i)=s} \text{pick}_i$: 스테이션 $s$의 총 피킹 시간
+  \item $\varepsilon = 10^{-4}$: 보조 목적 가중치
+\end{itemize}
+
+\paragraph{결정변수}
+\[
+y_k\in\{0,1\},\quad z_{kr}\in\{0,1\},\quad w_{ip}\in\{0,1\},\quad C\ge 0
+\]
+$y_k$: 방문 $k$를 수행, $z_{kr}$: 방문 $k$를 로봇 $r$이 수행,
+$w_{ip}$: 라인 $i$를 Pod $p$에서 피킹, $C$: makespan.
+
+\paragraph{정식화}
+\begin{align}
+\min\quad & C + \varepsilon \sum_{k\in K} t_k\, y_k \\
+\text{s.t.}\quad
+& \sum_{p\in P_i} w_{ip} = 1 && \forall i\in L \\
+& w_{ip} \le y_{(p,s(i))} && \forall i\in L,\ p\in P_i \\
+& \sum_{r\in R} z_{kr} = y_k && \forall k\in K \\
+& C \ge \sum_{k\in K} t_k\, z_{kr} && \forall r\in R \\
+& \sum_{k\in K} t_k\, z_{kr} \ge \sum_{k\in K} t_k\, z_{k,r+1} && r = 1,\dots,|R|-1 \\
+& C \ge h \sum_{k=(p,s)\in K} y_k + \pi_s && \forall s\in S \\
+& y_k,\ z_{kr},\ w_{ip}\in\{0,1\},\quad C\ge 0
+\end{align}
+
+(14) 모든 라인을 처리한다.
+(15) 방문한 Pod에서만 피킹한다.
+(16) 수행하는 방문마다 로봇 한 대를 배정한다.
+(17) 각 로봇의 총 이동시간은 $C$ 이하.
+(18) 로봇 번호 대칭 제거(부하 내림차순).
+(19) 각 스테이션의 총 작업시간은 $C$ 이하.
+보조 목적은 makespan이 같을 때 총 이동이 짧은 해를 고른다.
+
+\paragraph{크기}
+변수 $|K|(1+|R|) + \sum_i |P_i| + 1$개. 제한 라이선스(2{,}000개)를 넘으면 풀지 않고 안내한다.
+
+%======================================================================
+\section{모델링 가정과 한계}
+\begin{itemize}
+  \item \textbf{근시안성(모델 1·2).} 결정 시점의 정보만 쓰며, 이후 도착할 주문이나
+        미래 로봇 위치는 고려하지 않는다. 하루 전체의 최적이 아니다.
+  \item \textbf{가중치 $\lambda=0.5$(모델 1).} 거리 정규화 패널티의 가중치는 경험적으로 정한 값이며
+        보정(calibration)하지 않았다. 목적함수에 시간(대기·도착 시각) 개념이 없다.
+  \item \textbf{후보 제한(모델 1).} 스테이션당 상위 20개 Pod만 후보로 두므로 전체 문제의 최적은 보장하지 않는다.
+  \item \textbf{makespan 근사(모델 3).} $C$를 ``로봇별 이동시간 합''과 ``스테이션별 작업시간 합''의 최댓값으로 둔다.
+        방문 순서, 스테이션 대기, 경로 충돌, 로봇의 시작 위치는 모델에 없으므로 실제 완료 시각의 하한에 가깝다.
+        또한 $t_k$에 Pod 교체 시간 $h$가 포함되어 로봇 쪽과 스테이션 쪽에 모두 들어간다.
+  \item \textbf{솔버 설정.} 모델 1·2는 콘솔의 시간 제한·MIP gap을 따르며, 시간 제한에 걸리면 그때까지의 최선해를 쓴다.
+        해가 없거나 오류가 나면 휴리스틱(최대 커버 Greedy, 헝가리안)으로 대체한다.
+\end{itemize}
+
+\end{document}

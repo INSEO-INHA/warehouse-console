@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RMFS 움직임 재생</title>
+<style>
+:root{
+  --bg:#ffffff; --panel:#ffffff; --ink:#1f242c; --ink2:#5b6470; --ink3:#9aa3ae; --line:#e2e0d8;
+  --amr:#1f242c; --station:#e9eef7; --pick:#31a354; --wait:#fd8d3c; --slot:#d6d9de;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Source Sans Pro","Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-size:14px;line-height:1.45}
+.mono{font-variant-numeric:tabular-nums;font-family:ui-monospace,Consolas,Menlo,monospace}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-bottom:10px}
+.bar .clock{font-size:20px;font-weight:600;min-width:96px}
+.bar .tag{font-size:12px;padding:1px 8px;border-radius:10px;background:#fff3e6;color:#b45309;border:1px solid #fcd9b6}
+.bar .tag.on{background:#e8f5ec;color:#1f7a3a;border-color:#b8e0c4}
+button{font:inherit;font-size:13px;padding:5px 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);cursor:pointer}
+button.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+select{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+label{font-size:12px;color:var(--ink2)}
+#scrub{flex:1 1 240px;min-width:160px}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:10px}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.panel{border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-width:0}
+.panel h2{font-size:12px;letter-spacing:.04em;color:var(--ink2);margin:0 0 6px;font-weight:600}
+canvas{display:block;width:100%}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.tile{border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+.tile .k{font-size:11px;color:var(--ink2)}
+.tile .v{font-size:18px;font-weight:600}
+.states{margin-top:8px}
+.srow{display:grid;grid-template-columns:14px 1fr 34px;align-items:center;gap:6px;font-size:12px;margin:2px 0}
+.sw{width:12px;height:12px;border-radius:3px;display:inline-block}
+.sbar{height:8px;border-radius:3px;background:#eef0f3;overflow:hidden}
+.sbar i{display:block;height:100%}
+.log{list-style:none;margin:0;padding:0;font-size:12px;max-height:250px;overflow:auto}
+.log li{padding:2px 0;border-bottom:1px dashed var(--line);color:var(--ink2)}
+.log li:first-child{color:var(--ink)}
+.log .t{color:var(--ink3);margin-right:6px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--ink2);margin-top:6px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.note{font-size:12px;color:var(--ink2);margin-top:6px}
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="play" class="primary">▶ 재생</button>
+  <button id="back">⏮ 처음</button>
+  <label for="speed">배속</label>
+  <select id="speed"><option>1</option><option>2</option><option selected>5</option><option>10</option><option>20</option><option>60</option></select>
+  <span class="clock mono" id="clock">0:00</span>
+  <span class="tag" id="phase">워밍업</span>
+  <input id="scrub" type="range" min="0" max="1000" value="0" step="1" aria-label="재생 시각">
+  <span class="mono" id="range" style="font-size:12px;color:var(--ink2)"></span>
+</div>
+<div class="grid">
+  <div class="panel">
+    <canvas id="cv"></canvas>
+    <div class="legend" id="legend"></div>
+  </div>
+  <div>
+    <div class="panel">
+      <h2>지금 상태</h2>
+      <div class="tiles">
+        <div class="tile"><div class="k">도착 주문 (누적)</div><div class="v mono" id="nArr">0</div></div>
+        <div class="tile"><div class="k">완료 주문 (누적)</div><div class="v mono" id="nDone">0</div></div>
+        <div class="tile"><div class="k">대기 주문 (backlog)</div><div class="v mono" id="nBack">0</div></div>
+        <div class="tile"><div class="k">스테이션에 열린 주문</div><div class="v mono" id="nOpen">0</div></div>
+        <div class="tile"><div class="k">일하는 AMR</div><div class="v mono" id="nBusy">0</div></div>
+        <div class="tile"><div class="k">피킹 중 스테이션</div><div class="v mono" id="nPick">0</div></div>
+      </div>
+      <div class="states" id="states"></div>
+    </div>
+    <div class="panel" style="margin-top:10px">
+      <h2>지금 일어나는 일</h2>
+      <ul class="log" id="log"></ul>
+    </div>
+  </div>
+</div>
+<p class="note" id="note"></p>
+<script>
+const D=/*__DATA__*/null;
+(function(){
+const $=id=>document.getElementById(id);
+const COL=D.stateColors||{"빈차 이동":"#9ecae1","Pod 들기":"#e3c04a","적재 이동":"#3182bd","스테이션 대기":"#fd8d3c","피킹":"#31a354",
+  "반납 이동":"#756bb1","Pod 내려놓기":"#c994c7","유휴":"#e5e7eb"};   // 색은 wsim/palette.py (D.stateColors)
+const ST=D.states, IDLE="유휴";
+const STATES=[...ST.map(s=>[s,COL[s]||"#999"]),[IDLE,COL[IDLE]]];
+const CARRY=new Set(["적재 이동","스테이션 대기","피킹","반납 이동"]);  // pod를 들고 있는 상태
+const ZCOL={storage:"#f1f5f9",receiving:"#dbeafe",returns:"#fde2e2",dock_in:"#cbd5e1",pickpack:"#dcfce7",outbound:"#fef3c7",dock_out:"#cbd5e1"};
+const SIDE=D.stationSide, OUT={B:[0,1],T:[0,-1],L:[-1,0],R:[1,0]};  // 캔버스 기준 벽 바깥쪽 방향
+const QMAX=Math.min(Math.max(1,D.buffer),4);  // 그림에 그리는 대기 줄 칸 수
+const R=D.robotXY.length, S=D.stations.length, NP=D.podSlot.length;
+// 구간: r, 상태, 시작, 끝, pod, 대상(스테이션 번호 또는 slot), 라인 수, 위치점(t,x,y)...
+const G=D.segs.map(a=>{const pts=[];for(let i=7;i<a.length;i+=3)pts.push([a[i],a[i+1],a[i+2]]);
+  return {r:a[0],st:ST[a[1]],t0:a[2],t1:a[3],pod:a[4],tgt:a[5],n:a[6],pts}});
+const byRobot=Array.from({length:R},()=>[]);for(const g of G)byRobot[g.r].push(g);
+for(const l of byRobot)l.sort((a,b)=>a.t0-b.t0);
+const podEv=Array.from({length:NP},()=>[]);for(const e of D.podEv)podEv[e[1]].push(e);
+for(const l of podEv)l.sort((a,b)=>a[0]-b[0]);
+// 시간순 사건 목록 (로그용)
+const EV=[];
+for(const g of G){if(g.t0<D.t0)continue;
+  if(g.st==="Pod 들기")EV.push([g.t0,`AMR ${g.r} → Pod ${g.pod} 들어 올림`]);
+  else if(g.st==="피킹")EV.push([g.t0,`WS${g.tgt}: Pod ${g.pod} 피킹 (${g.n}라인)`]);
+  else if(g.st==="Pod 내려놓기")EV.push([g.t0,`AMR ${g.r}: Pod ${g.pod} 반납`]);}
+EV.sort((a,b)=>a[0]-b[0]);
+const evT=EV.map(e=>e[0]);
+function upper(arr,x){let lo=0,hi=arr.length;while(lo<hi){const m=(lo+hi)>>1;if(arr[m]<=x)lo=m+1;else hi=m}return lo}
+function lastStarted(list,t){let lo=0,hi=list.length;while(lo<hi){const m=(lo+hi)>>1;if(list[m].t0<=t)lo=m+1;else hi=m}return lo-1}
+function posIn(pts,t){ // 위치점 사이를 시간에 맞춰 직선 보간 (점은 경로가 꺾이거나 멈추는 곳)
+  if(t<=pts[0][0])return {x:pts[0][1],y:pts[0][2]};
+  for(let i=1;i<pts.length;i++){const b=pts[i];if(t<=b[0]){const a=pts[i-1],f=b[0]>a[0]?(t-a[0])/(b[0]-a[0]):1;return {x:a[1]+(b[1]-a[1])*f,y:a[2]+(b[2]-a[2])*f}}}
+  const z=pts[pts.length-1];return {x:z[1],y:z[2]};
+}
+function robotAt(r,t){
+  const list=byRobot[r];const i=lastStarted(list,t);
+  if(i<0)return {x:D.robotXY[r][0],y:D.robotXY[r][1],st:IDLE,g:null};
+  const g=list[i];
+  if(t>=g.t1){const z=g.pts[g.pts.length-1];return {x:z[1],y:z[2],st:IDLE,g:null}}
+  return {...posIn(g.pts,t),st:g.st,g};
+}
+function podAt(p,t){let s=D.podSlot[p];for(const e of podEv[p]){if(e[0]<=t)s=e[2];else break}return s} // -1 = 운반 중
+// ---------- 그리기 ----------
+const cv=$('cv'),ctx=cv.getContext('2d');
+let bx0=-1,bx1=D.width,by0=-2,by1=D.height;
+if(D.zones.length){bx0=Math.min(...D.zones.map(z=>z[2]));bx1=Math.max(...D.zones.map(z=>z[3]));by0=Math.min(...D.zones.map(z=>z[4]));by1=Math.max(...D.zones.map(z=>z[5]))}
+bx0-=0.5;bx1+=0.5;by0-=0.5;by1+=1.5;
+let SC=10,dpr=1;
+function resize(){
+  const w=cv.parentElement.clientWidth-20; dpr=window.devicePixelRatio||1;
+  SC=Math.max(4,Math.min(w/(bx1-bx0),620/(by1-by0)));
+  const cw=(bx1-bx0)*SC,ch=(by1-by0)*SC;
+  cv.style.width=cw+'px';cv.style.height=ch+'px';cv.width=Math.round(cw*dpr);cv.height=Math.round(ch*dpr);
+  ctx.setTransform(dpr,0,0,dpr,0,0); draw();
+}
+const P=(x,y)=>[(x-bx0)*SC,(by1-y)*SC];
+function heatColor(v){ // YlOrRd 근사
+  const stops=[[255,255,204],[254,217,118],[253,141,60],[227,26,28],[128,0,38]];
+  const f=Math.max(0,Math.min(1,v))*(stops.length-1),i=Math.min(stops.length-2,Math.floor(f)),u=f-i;
+  const c=stops[i].map((a,k)=>Math.round(a+(stops[i+1][k]-a)*u));return `rgb(${c[0]},${c[1]},${c[2]})`;
+}
+let now=D.t0, playing=false, last=null;
+function draw(){
+  const W=cv.width/dpr,H=cv.height/dpr; ctx.clearRect(0,0,W,H);
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  const zTop=P(0,Math.max(...D.zones.map(z=>z[5])))[1];
+  for(const z of D.zones){const [x0,y0]=P(z[2],z[5]),[x1,y1]=P(z[3],z[4]);
+    ctx.fillStyle=ZCOL[z[0].split('_')[0]]||'#f3f4f6';ctx.fillRect(x0,y0,x1-x0,y1-y0);ctx.strokeStyle='#64748b';ctx.lineWidth=1;ctx.strokeRect(x0,y0,x1-x0,y1-y0);
+    ctx.fillStyle='#475569';ctx.font=`600 ${Math.max(10,Math.min(13,SC*0.9))}px sans-serif`;
+    if(z[0]==='storage'){ctx.textAlign='left';ctx.textBaseline='bottom';ctx.fillText(z[1],x0,zTop-2);ctx.textAlign='center';ctx.textBaseline='middle'}
+    else if(z[0]==='pickpack_L'||z[0]==='pickpack_R'){['피킹','포장'].forEach((s,k)=>ctx.fillText(s,(x0+x1)/2,(y0+y1)/2+(k-0.5)*14))}
+    else if(z[0]==='pickpack_T'){ctx.textAlign='left';ctx.textBaseline='top';ctx.fillText(z[1],x0+6,y0+3);ctx.textAlign='center';ctx.textBaseline='middle'}
+    else if(z[0]==='pickpack_B'){ctx.textAlign='left';ctx.textBaseline='bottom';ctx.fillText(z[1],x0+6,y1-3);ctx.textAlign='center';ctx.textBaseline='middle'}
+    else{const lines=z[1].length>6&&(x1-x0)<90?z[1].split(' '):[z[1]];lines.forEach((s,k)=>ctx.fillText(s,(x0+x1)/2,(y0+y1)/2+(k-(lines.length-1)/2)*14))}}
+  const h=SC*0.40;
+  // 보관 위치(빈 칸)
+  ctx.strokeStyle='#c5cad3';ctx.lineWidth=1;
+  for(const s of D.slots){const [x,y]=P(s[0],s[1]);ctx.strokeRect(x-h,y-h,2*h,2*h)}
+  // 보관 위치에 있는 pod
+  for(let p=0;p<NP;p++){const sl=podAt(p,now);if(sl<0)continue;const [x,y]=P(D.slots[sl][0],D.slots[sl][1]);ctx.fillStyle=heatColor(D.podHeat[p]);ctx.fillRect(x-h,y-h,2*h,2*h)}
+  // 줄(대기열) 정리
+  const robots=[],queue=Array.from({length:S},()=>[]),picking=Array.from({length:S},()=>[]);
+  for(let r=0;r<R;r++){const q=robotAt(r,now);robots.push(q);
+    if(q.st==='스테이션 대기')queue[q.g.tgt].push(q);else if(q.st==='피킹')picking[q.g.tgt].push(q)}
+  // 스테이션: 이름, 대기 버퍼 칸(점선), 대기 수
+  const w=Math.max(10,Math.min(SC*1.6,26)), step=SC, q0=SC*1.3, rr=Math.max(2.5,Math.min(SC*0.4,7));
+  for(let s=0;s<S;s++){const [x,y]=P(D.stations[s][0],D.stations[s][1]);const [ux,uy]=OUT[SIDE[s]];
+    const np=picking[s].length, sw=w, sh=w;
+    ctx.fillStyle='#e9eef7';ctx.fillRect(x-sw/2,y-sh/2,sw,sh);ctx.lineWidth=np?3:1.5;ctx.strokeStyle=np?'#31a354':'#94a3b8';ctx.strokeRect(x-sw/2,y-sh/2,sw,sh);
+    ctx.setLineDash([3,2]);ctx.lineWidth=1;ctx.strokeStyle='#64748b';
+    for(let k=0;k<QMAX;k++){const cx=x+ux*(q0+k*step),cy=y+uy*(q0+k*step);ctx.strokeRect(cx-rr-1.5,cy-rr-1.5,2*rr+3,2*rr+3)}
+    ctx.setLineDash([]);
+    ctx.fillStyle='#1f242c';ctx.font='600 11px sans-serif';
+    if(uy){ctx.textAlign='right';ctx.fillText('WS'+s,x-sw/2-3,y);ctx.textAlign='center'}else{ctx.textBaseline='bottom';ctx.fillText('WS'+s,x,y-sh/2-2);ctx.textBaseline='middle'}
+    queue[s].sort((a,b)=>a.g.t0-b.g.t0);picking[s].sort((a,b)=>a.g.t0-b.g.t0);
+    const lbl=queue[s].length+'/'+D.buffer, e=q0+(QMAX-1)*step/2;
+    ctx.fillStyle=queue[s].length>=D.buffer?'#c2410c':'#b45309';ctx.font='600 11px sans-serif';
+    if(queue[s].length){if(uy){ctx.textAlign='left';ctx.fillText(lbl,x+rr+6,y+uy*e);ctx.textAlign='center'}else ctx.fillText(lbl,x+ux*e,y-rr-9)}}
+  // AMR
+  robots.forEach((q)=>{let [x,y]=P(q.x,q.y);
+    if(q.st==='스테이션 대기'){const k=queue[q.g.tgt].indexOf(q);if(k>=QMAX)return;const [ux,uy]=OUT[SIDE[q.g.tgt]];x+=ux*(q0+k*step);y+=uy*(q0+k*step)}
+    if(q.g&&CARRY.has(q.st)&&q.g.pod>=0){ctx.fillStyle=heatColor(D.podHeat[q.g.pod]);ctx.fillRect(x-h,y-h,2*h,2*h);ctx.strokeStyle='#1f242c';ctx.lineWidth=1;ctx.strokeRect(x-h,y-h,2*h,2*h)}
+    ctx.beginPath();ctx.arc(x,y,rr,0,Math.PI*2);ctx.fillStyle=q.g?COL[q.st]:'#ffffff';ctx.fill();
+    ctx.lineWidth=1.5;ctx.strokeStyle='#1f242c';ctx.stroke()});
+  return robots;
+}
+// ---------- 옆 패널 ----------
+function fmt(t){t=Math.max(0,t);const m=Math.floor(t/60),s=Math.floor(t%60);return m+':'+(s<10?'0':'')+s}
+function sampleAt(t){let v=D.samples[0]||[0,0,0];for(const s of D.samples){if(s[0]<=t)v=s;else break}return v}
+function panel(robots){
+  $('clock').textContent=fmt(now);
+  const warm=now<D.warmup;$('phase').textContent=warm?'워밍업 (KPI 제외)':'KPI 집계 구간';$('phase').className='tag'+(warm?'':' on');
+  $('nArr').textContent=D.arrBefore+upper(D.arr,now);$('nDone').textContent=D.doneBefore+upper(D.done,now);
+  const sm=sampleAt(now);$('nBack').textContent=sm[1];$('nOpen').textContent=sm[2];
+  const cnt={};for(const q of robots)cnt[q.st]=(cnt[q.st]||0)+1;
+  $('nBusy').textContent=(R-(cnt[IDLE]||0))+' / '+R;
+  $('nPick').textContent=(cnt['피킹']||0)+' / '+S;
+  $('states').innerHTML=STATES.map(([n,c])=>{const v=cnt[n]||0;return `<div class="srow"><i class="sw" style="background:${c}"></i><span>${n}</span><span class="mono" style="text-align:right">${v}</span></div><div class="sbar" style="margin:0 0 3px 20px"><i style="width:${100*v/R}%;background:${c}"></i></div>`}).join('');
+  const k=upper(evT,now);$('log').innerHTML=EV.slice(Math.max(0,k-10),k).reverse().map(e=>`<li><span class="t mono">${fmt(e[0])}</span>${e[1]}</li>`).join('')||'<li>아직 사건이 없습니다.</li>';
+  $('scrub').value=Math.round(1000*(now-D.t0)/Math.max(1e-9,D.t1-D.t0));
+}
+$('legend').innerHTML=[
+  '<span><i class="sw" style="background:#fff;border:1.5px solid #1f242c;border-radius:50%"></i>유휴 AMR</span>',
+  ...STATES.filter(([n])=>n!==IDLE).map(([n,c])=>`<span><i class="sw" style="background:${c};border-radius:50%"></i>${n}</span>`),
+  '<span><i class="sw" style="background:linear-gradient(90deg,#ffffcc,#fd8d3c,#800026)"></i>Pod (색 = 담긴 SKU 수요 합)</span>',
+  '<span><i class="sw" style="border:1px solid #c5cad3"></i>빈 보관 위치</span>',
+  '<span><i class="sw" style="border:3px solid #31a354;background:#e9eef7"></i>피킹 중 스테이션</span>',
+  `<span><i class="sw" style="border:1px dashed #64748b"></i>스테이션 대기 버퍼 칸 — 벽 바깥쪽으로 줄 섬, 스테이션 가까운 쪽이 먼저 도착 (${QMAX}칸까지 그림 · 줄 옆 숫자 = 대기 수/버퍼 ${D.buffer})</span>`].join('');
+$('range').textContent=fmt(D.t0)+' ~ '+fmt(D.t1);
+$('note').textContent='SimPy 시뮬레이션 결과를 그대로 재생합니다. AMR은 시뮬레이션에서 고른 경로 정책의 경로를 그대로 따라 움직입니다(맨해튼이면 가로 먼저, 다음 세로. 예약 기반이면 길을 비켜 주며 기다리는 모습도 보임).'+(D.truncated?' 기록이 많아 구간 뒤쪽을 잘랐습니다.':'');
+function render(){panel(draw())}
+function frame(ts){
+  if(last===null)last=ts;const dt=Math.min(0.1,(ts-last)/1000);last=ts;
+  if(playing){now+=dt*(+$('speed').value);if(now>=D.t1){now=D.t1;setPlaying(false)}render()}
+  requestAnimationFrame(frame);
+}
+function setPlaying(v){playing=v;$('play').textContent=v?'⏸ 일시정지':'▶ 재생';$('play').className=v?'':'primary'}
+$('play').onclick=()=>{if(!playing&&now>=D.t1)now=D.t0;setPlaying(!playing)};
+$('back').onclick=()=>{now=D.t0;render()};
+$('scrub').oninput=e=>{now=D.t0+(D.t1-D.t0)*e.target.value/1000;render()};
+window.addEventListener('resize',()=>{resize();render()});
+resize();render();requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

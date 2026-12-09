@@ -1,0 +1,29 @@
+[server]
+runOnSave = true
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+# 디자인 토큰: styles/console.css의 :root 값과 같게 유지 (포인트 색 1개 + 중립 회색, 상태 색은 배지·배너 공통)
+[theme]
+base = "light"
+primaryColor = "#5B5BD6"
+backgroundColor = "#fbfbfd"
+secondaryBackgroundColor = "#f1f3f6"
+textColor = "#101828"
+borderColor = "#e4e7ec"
+baseRadius = "10px"
+baseFontSize = 14
+font = "WsimCircled, 'Pretendard Variable', Pretendard, -apple-system, 'Segoe UI', 'Malgun Gothic', sans-serif"
+greenColor = "#16a34a"
+orangeColor = "#f97316"
+redColor = "#dc2626"
+violetColor = "#5B5BD6"
+showSidebarBorder = true
+
+[theme.sidebar]
+backgroundColor = "#F7F7FA"
+secondaryBackgroundColor = "#f1f3f6"
